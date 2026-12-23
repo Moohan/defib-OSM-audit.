@@ -85,6 +85,11 @@ class SurveyHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/nominatim/search":
             self.handle_nominatim(parse_qs(parsed.query))
             return
+        # Serve only the app assets. Do not expose a directory listing,
+        # the Python proxy, workbooks, exports, or arbitrary local files.
+        if parsed.path not in {"/", "/index.html", "/app.js", "/styles.css"}:
+            self.send_error(404, "File not found")
+            return
         super().do_GET()
 
     def do_POST(self):
