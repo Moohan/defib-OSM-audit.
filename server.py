@@ -25,6 +25,11 @@ USER_AGENT = f"{APP_NAME} (+{APP_CONTACT})"
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 OVERPASS_URL = "https://overpass.private.coffee/api/interpreter"
+SPATIALHUB_WFS_URL = "https://geo.spatialhub.scot/geoserver/sh_styf/wfs"
+SPATIALHUB_AUTHKEY_FILE = ROOT / "spatialhub_authkey.txt"
+SPATIALHUB_DATASET_UPDATED = "26/10/2026"
+MAX_SPATIALHUB_BODY = 4_096
+MAX_SPATIALHUB_RESPONSE = 25 * 1024 * 1024
 
 NOMINATIM_CACHE_SECONDS = 30 * 24 * 60 * 60
 OVERPASS_CACHE_SECONDS = 6 * 60 * 60
@@ -85,6 +90,13 @@ class SurveyHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/nominatim/search":
             self.handle_nominatim(parse_qs(parsed.query))
             return
+        if parsed.path == "/api/spatialhub/status":
+            self.send_json(json.dumps({
+                "configured": bool(read_spatialhub_authkey()),
+                "dataset": "Safety Features - Scotland",
+                "source_last_updated": SPATIALHUB_DATASET_UPDATED,
+            }).encode("utf-8"), cache_seconds=0)
+            return
         # Serve only the app assets. Do not expose a directory listing,
         # the Python proxy, workbooks, exports, or arbitrary local files.
         if parsed.path not in {"/", "/index.html", "/app.js", "/styles.css"}:
@@ -94,6 +106,9 @@ class SurveyHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/spatialhub":
+            self.handle_spatialhub()
+            return
         if parsed.path != "/api/overpass":
             self.send_error(404, "Not found")
             return
@@ -129,6 +144,73 @@ class SurveyHandler(SimpleHTTPRequestHandler):
             self.proxy_error(exc.code, f"Overpass returned HTTP {exc.code}", exc.headers.get("Retry-After"))
         except (URLError, TimeoutError, OSError) as exc:
             self.proxy_error(503, f"Overpass is temporarily unavailable: {exc}")
+
+    def handle_spatialhub(self):
+        """Fetch one authority's AED features using the user's private account key."""
+        authkey = read_spatialhub_authkey()
+        if not authkey:
+            self.proxy_error(400, "No Spatial Hub AuthKey configured. Add your own key to spatialhub_authkey.txt beside server.py.")
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_error(400, "Invalid content length")
+            return
+        if length < 1 or length > MAX_SPATIALHUB_BODY:
+            self.send_error(413, "Spatial Hub request is empty or too large")
+            return
+
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_error(400, "Invalid JSON request")
+            return
+
+        authority = str(payload.get("authority", "")).strip() if isinstance(payload, dict) else ""
+        if not authority or len(authority) > 120 or not re.fullmatch(r"[\w .,'’&()/-]+", authority, re.UNICODE):
+            self.send_error(400, "A valid local-authority name is required")
+            return
+
+        # The client cannot supply URLs, layer names, filters or credentials.
+        cql_authority = authority.replace("'", "''")
+        cql_filter = f"category='Defibrillator' AND local_authority='{cql_authority}'"
+        query = {
+            "service": "WFS",
+            "version": "2.0.0",
+            "request": "GetFeature",
+            "typeNames": "sh_styf:pub_styf",
+            "outputFormat": "application/json",
+            "srsName": "CRS:84",
+            "count": "20000",
+            "CQL_FILTER": cql_filter,
+            "authkey": authkey,
+        }
+        url = f"{SPATIALHUB_WFS_URL}?{urlencode(query)}"
+        request = Request(url, headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/geo+json, application/json",
+        })
+        try:
+            with urlopen(request, timeout=HTTP_TIMEOUT) as response:
+                body = response.read(MAX_SPATIALHUB_RESPONSE + 1)
+                if len(body) > MAX_SPATIALHUB_RESPONSE:
+                    self.proxy_error(502, "Spatial Hub response exceeded the 25 MB safety limit.")
+                    return
+                data = json.loads(body.decode("utf-8"))
+            if not isinstance(data, dict) or data.get("type") != "FeatureCollection" or not isinstance(data.get("features"), list):
+                self.proxy_error(502, "Spatial Hub did not return a GeoJSON FeatureCollection. Check your AuthKey and service access.")
+                return
+            data["source_last_updated"] = SPATIALHUB_DATASET_UPDATED
+            encoded = json.dumps(data, ensure_ascii=False).encode("utf-8")
+            self.send_json(encoded, cache_seconds=0)
+        except HTTPError as exc:
+            if exc.code in (401, 403):
+                self.proxy_error(403, "Spatial Hub refused the request. Check that your personal AuthKey is current and has access to this dataset.")
+            else:
+                self.proxy_error(exc.code, f"Spatial Hub returned HTTP {exc.code}.")
+        except (URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self.proxy_error(503, f"Spatial Hub is temporarily unavailable or returned invalid data: {type(exc).__name__}.")
 
     def handle_nominatim(self, params: dict[str, list[str]]):
         authority = (params.get("authority") or [""])[0].strip()
@@ -182,6 +264,19 @@ class SurveyHandler(SimpleHTTPRequestHandler):
         super().log_message(fmt, *args)
 
 
+def read_spatialhub_authkey() -> str:
+    """Read a private local key; never send it to the browser or log it."""
+    try:
+        if not SPATIALHUB_AUTHKEY_FILE.is_file():
+            return ""
+        key = SPATIALHUB_AUTHKEY_FILE.read_text(encoding="utf-8").strip()
+        if not key or len(key) > 512 or any(char.isspace() for char in key):
+            return ""
+        return key
+    except OSError:
+        return ""
+
+
 def valid_overpass_query(query: str) -> bool:
     """Constrain proxy use to the app's one-area defibrillator query."""
     pattern = (
@@ -204,6 +299,7 @@ def main():
     server = ThreadingHTTPServer((args.host, args.port), SurveyHandler)
     print(f"Serving {ROOT} at http://{args.host}:{args.port}")
     print("Workbook files are read in the browser and are not uploaded to this server.")
+    print(f"Spatial Hub AuthKey configured: {'yes' if read_spatialhub_authkey() else 'no'}")
     print("Keep this service on localhost or a trusted private network; do not port-forward it.")
     try:
         server.serve_forever()
