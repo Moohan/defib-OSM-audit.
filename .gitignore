@@ -3,6 +3,12 @@
 *.xls
 *.csv
 
+# Python runtime and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
 # Local editor / operating-system files
 .DS_Store
 Thumbs.db
