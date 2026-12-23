@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import stat
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -19,7 +20,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
-APP_NAME = "DefibOSMSurvey/1.1.0"
+APP_NAME = "DefibOSMSurvey/1.2.0"
 APP_CONTACT = "https://github.com/Moohan/defib-OSM-audit./issues"
 USER_AGENT = f"{APP_NAME} (+{APP_CONTACT})"
 
@@ -74,7 +75,7 @@ def cached_upstream(service: str, key: str, ttl: int, url: str,
 
 
 class SurveyHandler(SimpleHTTPRequestHandler):
-    server_version = "DefibOSMSurvey/1.1.0"
+    server_version = "DefibOSMSurvey/1.2.0"
     sys_version = ""
 
     def __init__(self, *args, **kwargs):
@@ -268,6 +269,9 @@ def read_spatialhub_authkey() -> str:
     """Read a private local key; never send it to the browser or log it."""
     try:
         if not SPATIALHUB_AUTHKEY_FILE.is_file():
+            return ""
+        # A locally stored account key must not be group/world-readable.
+        if stat.S_IMODE(SPATIALHUB_AUTHKEY_FILE.stat().st_mode) & 0o077:
             return ""
         key = SPATIALHUB_AUTHKEY_FILE.read_text(encoding="utf-8").strip()
         if not key or len(key) > 512 or any(char.isspace() for char in key):
