@@ -1,19 +1,29 @@
 # Defib Register ↔ OSM Survey
 
-A static, browser-based comparison and field-survey tool. It compares a locally selected defibrillator register workbook with OSM objects tagged as `emergency=defibrillator` (and, optionally, older AED tags).
+A locally run, browser-based comparison and field-survey tool. It compares a workbook selected from your own device with existing OpenStreetMap defibrillator objects, then helps you review differences and record in-person survey findings.
 
-## Data handling
+This repository contains the software only. It does not contain The Circuit register, any register extracts, or survey exports. **It is not a hosted defibrillator finder or a public-facing map.**
 
-- The workbook is read in the browser using SheetJS. It is not uploaded, sent to GitHub, or written to this repository.
-- Register-to-OSM matching happens in the browser. Register coordinates and record details are not sent to Nominatim or Overpass.
-- Nominatim receives only the selected local-authority name to locate its OSM administrative boundary.
-- Overpass receives the OSM area ID and tag query for that boundary. It does not receive register records or coordinates.
-- Survey statuses and notes are stored in this browser's local storage. They are not synchronised. Export the survey CSV to keep or transfer a copy.
-- No workbook or register extract is included in this repository. Do not add one.
+## Data handling and privacy
 
-## Use limitations and emergency notice
+- The workbook is selected in the browser and parsed locally with SheetJS. It is not uploaded to GitHub or sent to the local web server.
+- Register names, addresses, identifiers, coordinates and attributes are not sent to Nominatim or Overpass.
+- Nominatim receives only the selected local-authority name, to identify its OSM administrative boundary.
+- Overpass receives an OSM area ID and a query for OSM defibrillator tags within that boundary. It does not receive register records or coordinates.
+- Map tiles are requested by the browser for the map area currently being viewed, as normal interactive map use.
+- Survey statuses and notes are saved in that browser's local storage. They are not synchronised with GitHub or another device. Export the survey CSV to keep a copy.
+- The local server caches only OSM boundary and Overpass responses in memory. The cache contains no Circuit workbook data and is cleared when the server stops.
+- No workbook, register extract or survey export belongs in this repository. The `.gitignore` excludes common Excel and CSV files as a safeguard, not as a substitute for checking changes before committing.
 
-For personal use and authorised in-person survey support only. Not for commercial purposes or as a public defibrillator-finding service. Do not publish or redistribute the source register or derived register-level maps. Check the data provider's terms before sharing records with others.
+## Use limitations and The Circuit terms
+
+The accompanying data extract has its own terms of reference. The terms supplied with the 1 December 2026 workbook state that the data must not be used commercially or in the creation of an app or map for the public. They also require a link to The Circuit Defib Finder and an emergency statement on any public-facing webpage.
+
+This project is intended for an individual to run locally, using their own authorised copy of the workbook, to compare it with OSM and guide in-person verification. It is not intended to publish a register-derived map, provide a public search service, or distribute the workbook or derived register-level information.
+
+The repository contains only generic software. Its MIT licence applies to the project code and documentation authored here; it does **not** grant a licence to The Circuit data, override the terms supplied with any workbook, or confer permission to publish or share register records or derived outputs. The source code being publicly readable does not itself authorise a public-facing use of the data. Anyone using a Circuit extract must obtain and follow the terms applicable to their own copy. Where it is unclear whether distributing or using this software is permitted by those terms, seek clarification from the data provider before use.
+
+For the emergency information required by the workbook terms:
 
 The Circuit Defib Finder: https://www.defibfinder.uk/
 
@@ -43,34 +53,56 @@ It recognises the `data_extract_2026-12-01` worksheet name but can use another w
 - Where either side has multiple candidates within the threshold, the match is flagged as ambiguous.
 - A proximity match does not prove two records describe the same device. Names, access details, locations and current availability need checking.
 - OSM ways and relations are represented by their centre coordinate. The standard OSM tag is `emergency=defibrillator`; older `emergency=aed` and `medical=aed` tags are optional and excluded by default.
+- A possible match is not a confirmed match, and an unmatched record is not necessarily absent from OSM. Field verification remains the purpose of the tool.
 
 ## Run locally
 
-Serve this directory over HTTP (the external libraries and map tiles require an internet connection):
+Requirements: Python 3.10 or later. The app uses Python's standard library for its local server and proxy; no Python packages need to be installed. Internet access is needed for the external map, OSM services and JavaScript libraries.
+
+On the computer where you want to run the app:
 
 ```sh
-python3 -m http.server 8000
+git clone https://github.com/Moohan/defib-OSM-audit..git
+cd defib-OSM-audit.
+python3 server.py
 ```
 
-Open http://localhost:8000 and select the workbook. No build step is required.
+Open http://localhost:8000 and select your own authorised workbook. Stop the server with `Ctrl+C`.
 
-## Run on a private machine or network
+The server binds to `127.0.0.1` by default, so the app is available only on that computer.
 
-This project is intended to run locally or on a private network, not as a public-facing website. Do not enable GitHub Pages or add an automatic Pages deployment workflow.
+## Run on a trusted private network
 
-On the machine that will host the app, serve this directory over HTTP:
+To let another device on the same trusted home network access the app, run:
 
 ```sh
-python3 -m http.server 8000 --bind 0.0.0.0
+python3 server.py --host 0.0.0.0 --port 8000
 ```
 
-Open `http://localhost:8000` on the host, or `http://<host-address>:8000` from another device on the same trusted network. Restrict network access with the host firewall; do not expose the port to the internet. The workbook is selected in the browser that uses the app, and is not transferred to the host.
+Then open `http://<host-address>:8000` from the other device. Restrict port 8000 to the trusted LAN using the host firewall, do not configure router port forwarding, and do not expose this server to the internet. The workbook is selected in the browser on the client device and is not transferred to the host.
 
-## External services
+Each person should run their own private instance and use their own authorised workbook copy. Do not turn this into a shared hosted service for other users' workbooks.
 
-- Nominatim for one-off administrative-boundary lookup (OpenStreetMap).
-- Overpass API for OSM defibrillator objects in the chosen area.
-- OpenStreetMap tile service for the map display.
-- SheetJS, Leaflet and Leaflet.markercluster are loaded from public CDNs.
+## OpenStreetMap services and responsible use
 
-Please use OSM services responsibly; large queries may be rate-limited or temporarily unavailable.
+The app uses these services:
+
+- **Nominatim** for one-off local-authority boundary lookup. The local server identifies itself with a stable application User-Agent and contact link, caches lookups in memory for 30 days, and spaces uncached requests by at least 1.1 seconds. The request is triggered by the user's action; this is not a general-purpose geocoder.
+- **Overpass by Private.coffee** for a single local-authority query of existing OSM defibrillator objects. The local server identifies the app, caches identical queries in memory for 6 hours, and spaces uncached queries by at least 10 seconds. The service describes itself as free for project use and asks users to share resources fairly.
+- **Standard OpenStreetMap raster tiles** for the interactive map. The app uses the required single-hostname HTTPS tile URL and visible attribution. The browser requests tiles for the map currently being viewed; the app does not prefetch, bulk-download or offer offline tile storage.
+- **SheetJS, Leaflet and Leaflet.markercluster** are loaded from public CDNs. Their own licences and terms apply separately.
+
+Public OSM services are shared community resources and are best-effort, not guaranteed services. Do not repeatedly retry failed requests, automate repeated area queries, prefetch map tiles, or use this app as a high-volume service. The OSM endpoints and their policies can change; review the current policies before distributing updates:
+
+- Tile Usage Policy: https://operations.osmfoundation.org/policies/tiles/
+- Nominatim Usage Policy: https://operations.osmfoundation.org/policies/nominatim/
+- Overpass API guidance: https://wiki.openstreetmap.org/wiki/Overpass_API
+- Private.coffee Overpass service: https://overpass.private.coffee/
+
+A local proxy is used because browser JavaScript cannot set the HTTP User-Agent header. It sends only the selected authority lookup and the selected-area OSM query upstream, never the workbook records.
+
+## Licensing
+
+The project source code and documentation authored in this repository are available under the MIT Licence. See [LICENSE](LICENSE).
+
+This software licence does not apply to The Circuit data, OSM data, or third-party libraries and services. OSM data is made available under the Open Database Licence (ODbL); see https://www.openstreetmap.org/copyright.
