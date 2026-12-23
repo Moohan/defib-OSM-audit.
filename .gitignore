@@ -17,3 +17,6 @@ venv/
 # Local editor / operating-system files
 .DS_Store
 Thumbs.db
+
+# Private Spatial Hub account credential (never commit)
+spatialhub_authkey.txt
