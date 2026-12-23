@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Private survey support tool for comparing a locally supplied defibrillator register with OpenStreetMap. Not for emergency use.">
+  <meta name="theme-color" content="#15324b">
+  <title>Defib Register ↔ OpenStreetMap Survey</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div>
+        <p class="eyebrow">PERSONAL / FIELD-SURVEY TOOL</p>
+        <h1>Defib register <span aria-hidden="true">↔</span> OSM</h1>
+        <p class="subtitle">Compare a local defibrillator register with OpenStreetMap to identify records and locations worth checking on the ground.</p>
+      </div>
+      <a class="circuit-link" href="https://www.defibfinder.uk/" target="_blank" rel="noopener noreferrer">The Circuit · Defib Finder <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main>
+    <section class="emergency-notice" aria-label="Emergency disclaimer">
+      <strong>Is this an emergency?</strong>
+      <p>This website is used to locate defibrillators, but it is not intended for use in an emergency. If you require urgent medical assistance, call 999 now.</p>
+      <p>If you witness a cardiac arrest, call 999.</p>
+    </section>
+
+    <section class="privacy-strip" aria-label="Data handling">
+      <span class="privacy-icon" aria-hidden="true">🔒</span>
+      <p><strong>Your register stays in this browser.</strong> The workbook is not uploaded or stored in this website. Only the selected local-authority boundary is sent to OpenStreetMap services; matching is performed on your device.</p>
+    </section>
+
+    <section class="workflow-grid">
+      <article class="panel step-panel">
+        <div class="panel-heading"><span class="step-number">1</span><div><h2>Load the register</h2><p>Choose the supplied Excel workbook.</p></div></div>
+        <label class="file-drop" for="workbook-file">
+          <span class="file-icon" aria-hidden="true">⇧</span>
+          <strong id="file-label">Choose .xlsx workbook</strong>
+          <small>Processed locally · no upload</small>
+          <input id="workbook-file" type="file" accept=".xlsx,.xls" />
+        </label>
+        <div id="workbook-status" class="status-line" role="status">No workbook loaded.</div>
+        <div class="field-hint">Expected sheet: <code>data_extract_2026-12-01</code>. The app also checks the column names, so a later extract can be used if its structure is unchanged.</div>
+      </article>
+
+      <article class="panel step-panel">
+        <div class="panel-heading"><span class="step-number">2</span><div><h2>Select an area</h2><p>Use the register's local-authority field.</p></div></div>
+        <label for="authority-select" class="field-label">Local authority</label>
+        <select id="authority-select" disabled><option value="">Load a workbook first</option></select>
+        <button id="find-boundary" class="button button-primary" disabled>Find boundary and load OSM</button>
+        <div id="boundary-status" class="status-line" role="status">Waiting for a local authority.</div>
+        <details class="advanced-options">
+          <summary>Comparison settings</summary>
+          <div class="settings-grid">
+            <label for="distance-threshold">Possible match distance</label>
+            <div class="inline-control"><input id="distance-threshold" type="number" min="5" max="250" step="5" value="30"><span>metres</span></div>
+            <label for="include-legacy">Include legacy OSM AED tags</label>
+            <input id="include-legacy" type="checkbox">
+            <label for="show-links">Show lines between matched points</label>
+            <input id="show-links" type="checkbox">
+          </div>
+          <p class="field-hint">A proximity match is a candidate, not proof that both records describe the same device. Current OSM tagging is <code>emergency=defibrillator</code>; legacy AED tags are excluded unless selected.</p>
+        </details>
+      </article>
+    </section>
+
+    <section id="results-section" class="results-section hidden" aria-live="polite">
+      <div class="section-heading">
+        <div><p class="eyebrow">AREA COMPARISON</p><h2 id="results-title">Comparison results</h2><p id="results-subtitle" class="muted"></p></div>
+        <div class="export-actions">
+          <button id="export-unmatched" class="button button-secondary" disabled>Export register gaps CSV</button>
+          <button id="export-survey" class="button button-secondary" disabled>Export survey CSV</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <article class="kpi"><span>Register records</span><strong id="kpi-register">—</strong><small>Inside selected boundary</small></article>
+        <article class="kpi"><span>OSM defibrillators</span><strong id="kpi-osm">—</strong><small>Current tag, plus legacy if selected</small></article>
+        <article class="kpi kpi-good"><span>Possible matches</span><strong id="kpi-matched">—</strong><small>One-to-one proximity matches</small></article>
+        <article class="kpi kpi-warn"><span>Register not matched</span><strong id="kpi-register-only">—</strong><small>Potential OSM survey candidates</small></article>
+        <article class="kpi kpi-blue"><span>OSM not matched</span><strong id="kpi-osm-only">—</strong><small>Potential register / tag checks</small></article>
+      </div>
+
+      <div class="content-grid">
+        <section class="panel map-panel">
+          <div class="map-heading"><div><h3>Map</h3><p class="muted">Select a marker or a row to inspect it.</p></div><div class="map-legend"><span><i class="dot dot-reg"></i> Register only</span><span><i class="dot dot-osm"></i> OSM only</span><span><i class="dot dot-match"></i> Matched</span></div></div>
+          <div id="map" role="application" aria-label="Map showing register and OpenStreetMap defibrillator locations"></div>
+          <div class="map-footnote">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · Map data and tiles may be incomplete.</div>
+        </section>
+
+        <section class="panel records-panel">
+          <div class="records-head">
+            <div><h3>Review records</h3><p class="muted">Work through potential gaps and record field checks.</p></div>
+            <input id="record-search" class="search-input" type="search" placeholder="Search name, postcode or ID" aria-label="Search records">
+          </div>
+          <div class="tabs" role="tablist" aria-label="Record categories">
+            <button class="tab active" data-tab="register-only" role="tab" aria-selected="true">Register only <span id="tab-register-count">0</span></button>
+            <button class="tab" data-tab="osm-only" role="tab" aria-selected="false">OSM only <span id="tab-osm-count">0</span></button>
+            <button class="tab" data-tab="matched" role="tab" aria-selected="false">Matched <span id="tab-matched-count">0</span></button>
+          </div>
+          <div id="record-list" class="record-list"><div class="empty-state">Load a workbook and choose an area to compare records.</div></div>
+        </section>
+      </div>
+      <p class="method-note"><strong>Matching method:</strong> straight-line distance between coordinates; nearest available pairs are assigned once, with the shortest distances considered first. Matches near other candidates are flagged for manual review. OSM features represented by a way or relation use their mapped centre point. This is a survey aid, not an authoritative reconciliation.</p>
+    </section>
+
+    <section class="terms-note">
+      <h2>Use limitations</h2>
+      <p>For personal use and authorised in-person survey support only. Not for commercial purposes or as a public defibrillator-finding service. Do not publish or redistribute the source register or derived register-level maps. Check the data provider's terms before sharing records with others.</p>
+      <p>OSM data is community-maintained and may be incomplete or out of date. Confirm locations, accessibility and opening times on the ground. For emergency defibrillator information, use <a href="https://www.defibfinder.uk/" target="_blank" rel="noopener noreferrer">The Circuit Defib Finder</a>.</p>
+    </section>
+  </main>
+
+  <footer><span>Defib Register ↔ OSM Survey</span><span>Private survey workflow · Workbook data remains on-device</span></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
