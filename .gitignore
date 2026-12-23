@@ -1,0 +1,8 @@
+# Sensitive source data and locally exported survey results
+*.xlsx
+*.xls
+*.csv
+
+# Local editor / operating-system files
+.DS_Store
+Thumbs.db
