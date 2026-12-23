@@ -178,12 +178,12 @@ class SurveyHandler(SimpleHTTPRequestHandler):
         cql_filter = f"category='Defibrillator' AND local_authority='{cql_authority}'"
         query = {
             "service": "WFS",
-            "version": "2.0.0",
+            "version": "1.0.0",
             "request": "GetFeature",
-            "typeNames": "sh_styf:pub_styf",
+            "typeName": "sh_styf:pub_styf",
             "outputFormat": "application/json",
             "srsName": "CRS:84",
-            "count": "20000",
+            "maxFeatures": "20000",
             "CQL_FILTER": cql_filter,
             "authkey": authkey,
         }
