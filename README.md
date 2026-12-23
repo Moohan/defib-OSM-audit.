@@ -13,6 +13,7 @@ This repository contains the software only. It does not contain The Circuit regi
 - Map tiles are requested by the browser for the map area currently being viewed, as normal interactive map use.
 - Survey statuses and notes are saved in that browser's local storage. They are not synchronised with GitHub or another device. Export the survey CSV to keep a copy.
 - The local server caches only OSM boundary and Overpass responses in memory. The cache contains no Circuit workbook data and is cleared when the server stops.
+- The local server serves only the three app assets (`index.html`, `app.js` and `styles.css`) plus its two API routes. It does not provide directory listings or serve workbook, CSV, Python or other files from the project directory.
 - No workbook, register extract or survey export belongs in this repository. The `.gitignore` excludes common Excel and CSV files as a safeguard, not as a substitute for checking changes before committing.
 
 ## Use limitations and The Circuit terms
@@ -69,7 +70,7 @@ python3 server.py
 
 Open http://localhost:8000 and select your own authorised workbook. Stop the server with `Ctrl+C`.
 
-The server binds to `127.0.0.1` by default, so the app is available only on that computer.
+The server binds to `127.0.0.1` by default, so the app is available only on that computer. It serves only the app assets and API routes; it does not expose the directory contents.
 
 ## Run on a trusted private network
 
