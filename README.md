@@ -10,9 +10,11 @@ This repository contains the software only. It does not contain The Circuit regi
 - Register names, addresses, identifiers, coordinates and attributes are not sent to Nominatim or Overpass.
 - Nominatim receives only the selected local-authority name, to identify its OSM administrative boundary.
 - Overpass receives an OSM area ID and a query for OSM defibrillator tags within that boundary. It does not receive register records or coordinates.
+- Spatial Hub requests are made by the local server using a key supplied by the user in a local ignored file. The key is never embedded in the webpage, returned to the browser, written to logs or committed.
+- The Spatial Hub request contains only the selected local-authority name and a fixed query for defibrillator features in the published Safety Features layer. The workbook and its rows are never sent to Spatial Hub.
 - Map tiles are requested by the browser for the map area currently being viewed, as normal interactive map use.
 - Survey statuses and notes are saved in that browser's local storage. They are not synchronised with GitHub or another device. Export the survey CSV to keep a copy.
-- The local server caches only OSM boundary and Overpass responses in memory. The cache contains no Circuit workbook data and is cleared when the server stops.
+- The local server caches only OSM boundary and Overpass responses in memory. The cache contains no Circuit workbook data and is cleared when the server stops. Spatial Hub results are not cached by the local server.
 - The local server serves only the three app assets (`index.html`, `app.js` and `styles.css`) plus its two API routes. It does not provide directory listings or serve workbook, CSV, Python or other files from the project directory.
 - No workbook, register extract or survey export belongs in this repository. The `.gitignore` excludes common Excel and CSV files as a safeguard, not as a substitute for checking changes before committing.
 
@@ -72,6 +74,22 @@ Open http://localhost:8000 and select your own authorised workbook. Stop the ser
 
 The server binds to `127.0.0.1` by default, so the app is available only on that computer. It serves only the app assets and API routes; it does not expose the directory contents.
 
+### Configure Spatial Hub Scotland
+
+1. Register for a free personal account at [Spatial Hub Scotland](https://data.spatialhub.scot/user/register), sign in, and obtain your own AuthKey from the account/service access area.
+2. From the app directory, create the local key file. This command prompts without echoing the key:
+
+   ```sh
+   read -rsp "Spatial Hub AuthKey: " key
+   printf '%s' "$key" > spatialhub_authkey.txt
+   unset key
+   chmod 600 spatialhub_authkey.txt
+   ```
+
+3. Restart `server.py` if it is already running, then reload the app. The source status should report that a local key is configured.
+
+The key file is excluded by `.gitignore`, and the server's static-file allowlist prevents it from being downloaded. Keep the app on localhost or a trusted private network; do not port-forward it. If the WFS request returns 403, check the key and account access, then contact `spatialhub@improvementservice.org.uk` if needed.
+
 ## Run on a trusted private network
 
 To let another device on the same trusted home network access the app, run:
@@ -88,9 +106,13 @@ Each person should run their own private instance and use their own authorised w
 
 The app uses these services:
 
+- **Spatial Hub Scotland Safety Features** supplies an optional, independent defibrillator layer. It is not automatically matched against the workbook or OSM. The app queries the published `sh_styf:pub_styf` WFS feature type, filtering to the selected local authority and `category='Defibrillator'`. Documented fields include `local_authority`, `feature_id`, `category`, `uprn`, `address`, `notes` and `sh_date_uploaded`; coordinates are supplied as GeoJSON geometry. The national dataset is an annual compilation of local-authority submissions, so coverage varies and an empty result does not mean that an authority has no defibrillators. The live dataset page lists 26 October 2026 as its latest update. Spatial Hub labels the dataset Open and its machine-readable metadata points to Open Government Licence v3, while a data.gov.uk catalogue record has displayed no licence; check the current source metadata and attribution before redistributing data.
+- A free Spatial Hub Scotland account is required to access the service. Put your own AuthKey, obtained through your account, in a text file named `spatialhub_authkey.txt` beside `server.py`. The file is ignored by Git and is not served by the local web server. Restrict its permissions (`chmod 600 spatialhub_authkey.txt`). Do not use a key copied from Spatial Hub's public preview map or share your personal key.
 - **Nominatim** for one-off local-authority boundary lookup. The local server identifies itself with a stable application User-Agent and contact link, caches lookups in memory for 30 days, and spaces uncached requests by at least 1.1 seconds. The request is triggered by the user's action; this is not a general-purpose geocoder.
 - **Overpass by Private.coffee** for a single local-authority query of existing OSM defibrillator objects. The local server identifies the app, caches identical queries in memory for 6 hours, and spaces uncached queries by at least 10 seconds. The service describes itself as free for project use and asks users to share resources fairly.
 - **Standard OpenStreetMap raster tiles** for the interactive map. The app uses the required single-hostname HTTPS tile URL and visible attribution. The browser requests tiles for the map currently being viewed; the app does not prefetch, bulk-download or offer offline tile storage.
+
+Spatial Hub attribution shown in the app: "Contains OS data © Crown copyright and database right 2026 and Scottish local authority data from the Spatial Hub". Spatial Hub's published metadata and terms apply independently of this project's MIT software licence.
 - **SheetJS, Leaflet and Leaflet.markercluster** are loaded from public CDNs. Their own licences and terms apply separately.
 
 Public OSM services are shared community resources and are best-effort, not guaranteed services. Do not repeatedly retry failed requests, automate repeated area queries, prefetch map tiles, or use this app as a high-volume service. The OSM endpoints and their policies can change; review the current policies before distributing updates:
@@ -106,4 +128,4 @@ A local proxy is used because browser JavaScript cannot set the HTTP User-Agent 
 
 The project source code and documentation authored in this repository are available under the MIT Licence. See [LICENSE](LICENSE).
 
-This software licence does not apply to The Circuit data, OSM data, or third-party libraries and services. OSM data is made available under the Open Database Licence (ODbL); see https://www.openstreetmap.org/copyright.
+This software licence does not apply to The Circuit data, OSM data, Spatial Hub data, or third-party libraries and services. OSM data is made available under the Open Database Licence (ODbL); see https://www.openstreetmap.org/copyright. Spatial Hub's dataset metadata currently identifies Open Government Licence v3; see the source dataset page for current terms and attribution.
