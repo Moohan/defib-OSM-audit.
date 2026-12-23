@@ -8,15 +8,19 @@
 
   const $ = (id) => document.getElementById(id);
   const state = {
-    allRegister: [], register: [], osm: [], matches: [], registerOnly: [], osmOnly: [],
+    allRegister: [], register: [], osm: [], spatialHub: [], matches: [], registerOnly: [], osmOnly: [],
     authority: "", boundary: null, boundaryLayer: null, map: null,
     layers: {}, tab: "register-only", survey: {}, matchRadius: 30,
-    registerById: new Map(), osmByKey: new Map(),
+    registerById: new Map(), osmByKey: new Map(), spatialHubByKey: new Map(),
+    spatialHubConfigured: false, spatialHubError: "",
   };
 
   const STORAGE_KEY = "defib-osm-survey-v1";
   const NOMINATIM_API = "/api/nominatim/search";
   const OVERPASS_API = "/api/overpass";
+  const SPATIALHUB_API = "/api/spatialhub";
+  const SPATIALHUB_STATUS_API = "/api/spatialhub/status";
+  const SPATIALHUB_DATASET_URL = "https://data.spatialhub.scot/dataset/safety_features-is";
 
   const setStatus = (id, message, kind = "") => {
     const node = $(id);
@@ -110,6 +114,7 @@
     state.register = valid;
     state.registerById = new Map(valid.map((record) => [record.id, record]));
     state.osm = [];
+    state.spatialHub = [];
     state.matches = [];
     state.registerOnly = [];
     state.osmOnly = [];
@@ -256,6 +261,68 @@
     };
   }
 
+  function normaliseSpatialHubFeature(feature, boundary, authority, index) {
+    const properties = feature && feature.properties ? feature.properties : {};
+    if (clean(properties.category).toLowerCase() !== "defibrillator") return null;
+
+    const coordinates = feature && feature.geometry ? feature.geometry.coordinates : null;
+    if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
+    const lon = numberValue(coordinates[0]);
+    const lat = numberValue(coordinates[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) ||
+        lat < -90 || lat > 90 || lon < -180 || lon > 180 ||
+        !pointInGeometry(lon, lat, boundary.geojson)) return null;
+
+    const localAuthority = clean(properties.local_authority);
+    if (localAuthority && localAuthority.toLowerCase() !== authority.toLowerCase()) return null;
+
+    const featureId = clean(properties.feature_id);
+    const sourceId = clean(properties.sh_src_id);
+    const sourceFile = clean(properties.sh_src);
+    const serviceId = clean(feature.id);
+    const key = [localAuthority, featureId, sourceFile, sourceId, serviceId || index].join("|");
+    const address = clean(properties.address);
+    return {
+      key: key, lat: lat, lon: lon, authority: localAuthority || authority,
+      name: address || (featureId ? "Spatial Hub feature " + featureId : "Unnamed Spatial Hub defibrillator"),
+      featureId: featureId, sourceId: sourceId, sourceFile: sourceFile,
+      laCode: clean(properties.la_s_code), uprn: clean(properties.uprn),
+      address: address, notes: clean(properties.notes),
+      uploaded: clean(properties.sh_date_uploaded), serviceId: serviceId
+    };
+  }
+
+  async function updateSpatialHubStatus() {
+    try {
+      const response = await fetch(SPATIALHUB_STATUS_API, { headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error("Status check failed (" + response.status + ").");
+      const data = await response.json();
+      state.spatialHubConfigured = Boolean(data.configured);
+      setStatus("spatialhub-status",
+        data.configured
+          ? "Your Spatial Hub key is configured locally. The key is not sent to this browser."
+          : "Not configured. Add your own Spatial Hub AuthKey to spatialhub_authkey.txt beside server.py.",
+        data.configured ? "success" : "");
+    } catch (error) {
+      state.spatialHubConfigured = false;
+      setStatus("spatialhub-status", "Could not check local Spatial Hub configuration: " + error.message, "error");
+    }
+  }
+
+  async function querySpatialHub(authority) {
+    const response = await fetch(SPATIALHUB_API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/geo+json, application/json" },
+      body: JSON.stringify({ authority: authority })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "Spatial Hub returned " + response.status + ".");
+    if (payload.type !== "FeatureCollection" || !Array.isArray(payload.features)) {
+      throw new Error("Spatial Hub returned data in an unexpected format.");
+    }
+    return payload;
+  }
+
   const toRad = (value) => value * Math.PI / 180;
   function distanceMetres(a, b) {
     const earth = 6371008.8;
@@ -360,6 +427,7 @@
     state.layers.osmOnly = makeMarkerLayer();
     state.layers.registerMatched = makeMarkerLayer();
     state.layers.osmMatched = makeMarkerLayer();
+    state.layers.spatialHub = makeMarkerLayer();
     state.layers.links = L.layerGroup();
 
     const matchByRegister = new Map(state.matches.map((m) => [m.register.id, m]));
@@ -388,6 +456,23 @@
         weight: 1.5,
       }).bindPopup(popupOsm(point, match));
       (match ? state.layers.osmMatched : state.layers.osmOnly).addLayer(marker);
+    }
+
+    for (const point of state.spatialHub) {
+      const detail = [
+        point.authority,
+        point.featureId ? "Council feature ID " + point.featureId : "",
+        point.uprn ? "UPRN " + point.uprn : "",
+        point.notes,
+        point.uploaded ? "Uploaded " + point.uploaded : ""
+      ].filter(Boolean).map(escapeHtml).join("<br>");
+      const marker = L.circleMarker([point.lat, point.lon], {
+        radius: 7, color: "#68439a", fillColor: "#9a78c5",
+        fillOpacity: .92, weight: 1.5
+      }).bindPopup("<strong>" + escapeHtml(point.name) + "</strong><br>" + detail +
+        "<br><small>Spatial Hub Scotland · separate source, not matched automatically</small>");
+      marker.on("click", () => selectRecord("spatialhub:" + point.key));
+      state.layers.spatialHub.addLayer(marker);
     }
 
     if ($("show-links").checked) {
@@ -451,6 +536,29 @@
     </article>`;
   }
 
+  function spatialHubCard(point) {
+    const surveyKey = "spatialhub:" + point.key;
+    const survey = getSurvey(surveyKey);
+    const details = [
+      point.authority,
+      point.featureId ? "Council feature ID: " + point.featureId : "",
+      point.uprn ? "UPRN: " + point.uprn : "",
+      point.uploaded ? "Uploaded: " + point.uploaded : "",
+      point.notes
+    ].filter(Boolean).join(" · ");
+    return '<article class="record-card" data-record-id="' + escapeHtml(surveyKey) + '">' +
+      '<div class="record-title">' + escapeHtml(point.name) + '</div>' +
+      '<div class="record-subtitle">' + escapeHtml(details) + '</div>' +
+      '<div class="record-subtitle">Spatial Hub Scotland · not automatically matched to the register or OSM</div>' +
+      '<div class="survey-controls">' +
+      '<select aria-label="Survey status for ' + escapeHtml(point.name) + '" data-survey-status="' + escapeHtml(surveyKey) + '">' +
+      SURVEY_STATUSES.map((status) => '<option ' + (survey.status === status ? "selected" : "") + '>' + escapeHtml(status) + '</option>').join("") +
+      '</select><textarea aria-label="Survey notes for ' + escapeHtml(point.name) + '" data-survey-notes="' + escapeHtml(surveyKey) + '" placeholder="Field notes…">' +
+      escapeHtml(survey.notes) + '</textarea></div>' +
+      '<div class="record-actions"><button class="tiny-button" data-zoom-spatialhub="' + escapeHtml(point.key) + '">Show on map</button>' +
+      '<a class="small-link" href="' + SPATIALHUB_DATASET_URL + '" target="_blank" rel="noopener noreferrer">Open source dataset ↗</a></div></article>';
+  }
+
   function getActiveEntries() {
     const search = $("record-search").value.trim().toLowerCase();
     if (state.tab === "register-only") {
@@ -458,6 +566,9 @@
     }
     if (state.tab === "matched") {
       return state.matches.map((match) => ({ record: match.register, match })).filter(({ record, match }) => searchMatch(search, [record.name, record.address, record.postcode, record.id, match.osm.name]));
+    }
+    if (state.tab === "spatial-hub") {
+      return state.spatialHub.filter((point) => searchMatch(search, [point.name, point.authority, point.featureId, point.uprn, point.address, point.notes, point.uploaded]));
     }
     return state.osmOnly.filter((point) => searchMatch(search, [point.name, point.tags.name, point.tags.operator, point.key, point.location]));
   }
@@ -475,7 +586,9 @@
     }
     list.innerHTML = state.tab === "osm-only"
       ? entries.map((point) => osmCard(point, null)).join("")
-      : entries.map(({ record, match }) => registerCard(record, match, state.tab)).join("");
+      : state.tab === "spatial-hub"
+        ? entries.map((point) => spatialHubCard(point)).join("")
+        : entries.map(({ record, match }) => registerCard(record, match, state.tab)).join("");
   }
 
   function renderResults() {
@@ -490,6 +603,8 @@
     $("tab-register-count").textContent = state.registerOnly.length.toLocaleString("en-GB");
     $("tab-osm-count").textContent = state.osmOnly.length.toLocaleString("en-GB");
     $("tab-matched-count").textContent = state.matches.length.toLocaleString("en-GB");
+    $("kpi-spatialhub").textContent = state.spatialHub.length.toLocaleString("en-GB");
+    $("tab-spatialhub-count").textContent = state.spatialHub.length.toLocaleString("en-GB");
     $("export-unmatched").disabled = state.registerOnly.length === 0;
     $("export-survey").disabled = state.register.length === 0;
     renderRecords();
@@ -510,9 +625,10 @@
     state.matchRadius = radius;
     const button = $("find-boundary");
     button.disabled = true;
-    button.textContent = "Loading boundary and OSM…";
+    button.textContent = "Loading boundary and sources…";
+    state.spatialHubError = "";
     try {
-      setStatus("boundary-status", `Finding the OSM boundary for ${authority}…`);
+      setStatus("boundary-status", "Finding the OSM boundary for " + authority + "…");
       const boundary = await findAuthorityBoundary(authority);
       state.boundary = boundary;
       setStatus("boundary-status", "Querying OSM for mapped defibrillators. This may take a little while for large authorities…");
@@ -520,24 +636,63 @@
       const query = buildOverpassQuery(areaId, $("include-legacy").checked);
       const data = await queryOverpass(query);
       const osm = data.elements.map((element) => normaliseOsmElement(element, boundary)).filter(Boolean);
-      const register = state.register.filter((record) => record.authority === authority && pointInGeometry(record.lon, record.lat, boundary.geojson));
+
+      let spatialHub = [];
+      if (!$("include-spatialhub").checked) {
+        setStatus("spatialhub-status", "Spatial Hub layer not requested for this comparison.");
+      } else if (!state.spatialHubConfigured) {
+        setStatus("spatialhub-status", "Not loaded: add your own Spatial Hub AuthKey to spatialhub_authkey.txt beside server.py.", "error");
+        state.spatialHubError = "Spatial Hub not configured";
+      } else {
+        setStatus("spatialhub-status", "Loading Spatial Hub Scotland defibrillators for " + authority + "…");
+        try {
+          const hubData = await querySpatialHub(authority);
+          spatialHub = hubData.features.map((feature, index) =>
+            normaliseSpatialHubFeature(feature, boundary, authority, index)
+          ).filter(Boolean);
+          const sourceDate = hubData.source_last_updated || "date not supplied by service";
+          setStatus("spatialhub-status",
+            "Loaded " + spatialHub.length.toLocaleString("en-GB") +
+            " defibrillator features from Spatial Hub Scotland · dataset updated " + sourceDate +
+            ". Council coverage is incomplete.",
+            "success");
+        } catch (error) {
+          state.spatialHubError = error.message || "Spatial Hub request failed";
+          setStatus("spatialhub-status", "Spatial Hub could not be loaded: " + state.spatialHubError + ". OSM/register comparison is still available.", "error");
+        }
+      }
+
+      const register = state.allRegister.filter((record) =>
+        record.authority === authority && pointInGeometry(record.lon, record.lat, boundary.geojson)
+      );
       const result = matchLocations(register, osm, radius);
       state.authority = authority;
       state.register = register;
       state.osm = osm;
+      state.spatialHub = spatialHub;
       state.matches = result.matches;
       state.registerOnly = result.registerOnly;
       state.osmOnly = result.osmOnly;
       state.registerById = new Map(register.map((record) => [record.id, record]));
       state.osmByKey = new Map(osm.map((point) => [point.key, point]));
+      state.spatialHubByKey = new Map(spatialHub.map((point) => [point.key, point]));
       renderResults();
       const legacyCount = osm.filter((point) => point.legacy).length;
-      setStatus("boundary-status", `Loaded ${osm.length.toLocaleString("en-GB")} OSM points · ${data.elements.length.toLocaleString("en-GB")} source features · ${result.matches.length.toLocaleString("en-GB")} possible matches.${legacyCount ? ` ${legacyCount} legacy-tagged.` : ""}`, "success");
+      const hubSummary = $("include-spatialhub").checked
+        ? " · " + spatialHub.length.toLocaleString("en-GB") + " Spatial Hub AEDs" +
+          (state.spatialHubError ? " (not available)" : "")
+        : "";
+      setStatus("boundary-status",
+        "Loaded " + osm.length.toLocaleString("en-GB") + " OSM points · " +
+        data.elements.length.toLocaleString("en-GB") + " OSM source features · " +
+        result.matches.length.toLocaleString("en-GB") + " possible register/OSM matches." +
+        (legacyCount ? " " + legacyCount + " legacy-tagged." : "") + hubSummary,
+        "success");
     } catch (error) {
       setStatus("boundary-status", error.message || "The comparison could not be completed.", "error");
     } finally {
       button.disabled = false;
-      button.textContent = "Find boundary and load OSM";
+      button.textContent = "Find boundary and load selected sources";
     }
   }
 
@@ -570,6 +725,16 @@
     });
   }
 
+  function zoomToSpatialHub(key) {
+    const point = state.spatialHubByKey.get(key);
+    if (!point) return;
+    state.map.setView([point.lat, point.lon], Math.max(17, state.map.getZoom()));
+    state.layers.spatialHub.eachLayer((marker) => {
+      const latlng = marker.getLatLng();
+      if (Math.abs(latlng.lat - point.lat) < 1e-8 && Math.abs(latlng.lng - point.lon) < 1e-8) marker.openPopup();
+    });
+  }
+
   function updateSurveyStatus(id, status) {
     state.survey[id] = { ...getSurvey(id), status };
     saveSurvey();
@@ -587,7 +752,7 @@
 
   function downloadCsv(filename, rows) {
     if (!rows.length) return;
-    const headers = Object.keys(rows[0]);
+    const headers = [...new Set(rows.flatMap((row) => Object.keys(row)))];
     const csv = [headers.map(csvCell).join(","), ...rows.map((row) => headers.map((header) => csvCell(row[header])).join(","))].join("\r\n");
     const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -638,6 +803,19 @@
         survey_status: survey.status, survey_notes: survey.notes,
       });
     }
+    for (const point of state.spatialHub) {
+      const survey = getSurvey("spatialhub:" + point.key);
+      rows.push({
+        record_source: "spatial_hub_scotland", source_id: point.featureId || point.key,
+        location_name: point.name, address: point.address, postcode: "",
+        local_authority: point.authority, access: "", availability: "",
+        latitude: point.lat, longitude: point.lon, possible_osm_match: "", osm_name: "",
+        match_distance_m: "", match_ambiguous: false,
+        spatial_hub_feature_id: point.featureId, spatial_hub_uprn: point.uprn,
+        spatial_hub_uploaded: point.uploaded, spatial_hub_notes: point.notes,
+        survey_status: survey.status, survey_notes: survey.notes,
+      });
+    }
     downloadCsv(`defib-survey-${slug(state.authority)}.csv`, rows);
   }
 
@@ -652,6 +830,10 @@
   });
 
   $("find-boundary").addEventListener("click", runComparison);
+  $("include-spatialhub").addEventListener("change", () => {
+    if (!$("include-spatialhub").checked) setStatus("spatialhub-status", "Spatial Hub layer disabled for the next comparison.");
+    else updateSpatialHubStatus();
+  });
   $("show-links").addEventListener("change", () => { if (!$("results-section").classList.contains("hidden")) drawMap(); });
   $("record-search").addEventListener("input", renderRecords);
   $("export-unmatched").addEventListener("click", exportRegisterGaps);
@@ -678,10 +860,13 @@
   $("record-list").addEventListener("click", (event) => {
     const registerButton = event.target.closest("[data-zoom-register]");
     const osmButton = event.target.closest("[data-zoom-osm]");
+    const spatialHubButton = event.target.closest("[data-zoom-spatialhub]");
     if (registerButton) zoomToRegister(registerButton.dataset.zoomRegister);
     if (osmButton) zoomToOsm(osmButton.dataset.zoomOsm);
+    if (spatialHubButton) zoomToSpatialHub(spatialHubButton.dataset.zoomSpatialhub);
   });
 
   loadSurvey();
+  updateSpatialHubStatus();
 })();
 
