@@ -606,7 +606,7 @@
     $("kpi-spatialhub").textContent = state.spatialHub.length.toLocaleString("en-GB");
     $("tab-spatialhub-count").textContent = state.spatialHub.length.toLocaleString("en-GB");
     $("export-unmatched").disabled = state.registerOnly.length === 0;
-    $("export-survey").disabled = state.register.length === 0;
+    $("export-survey").disabled = state.register.length + state.osm.length + state.spatialHub.length === 0;
     renderRecords();
     drawMap();
   }
@@ -697,6 +697,15 @@
   }
 
   function selectRecord(recordId) {
+    if (String(recordId).startsWith("spatialhub:") && state.tab !== "spatial-hub") {
+      state.tab = "spatial-hub";
+      document.querySelectorAll(".tab").forEach((tab) => {
+        const active = tab.dataset.tab === state.tab;
+        tab.classList.toggle("active", active);
+        tab.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      renderRecords();
+    }
     const card = document.querySelector(`[data-record-id="${CSS.escape(recordId)}"]`);
     if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
   }
