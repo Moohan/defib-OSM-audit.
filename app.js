@@ -15,11 +15,8 @@
   };
 
   const STORAGE_KEY = "defib-osm-survey-v1";
-  const NOMINATIM = "https://nominatim.openstreetmap.org/search";
-  const OVERPASS_ENDPOINTS = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter",
-  ];
+  const NOMINATIM_API = "/api/nominatim/search";
+  const OVERPASS_API = "/api/overpass";
 
   const setStatus = (id, message, kind = "") => {
     const node = $(id);
@@ -144,13 +141,8 @@
       if (cached && cached.osm_type && cached.osm_id && cached.geojson) return cached;
     } catch (_) { /* no cached boundary */ }
 
-    const url = new URL(NOMINATIM);
-    url.searchParams.set("format", "jsonv2");
-    url.searchParams.set("q", `${authority}, United Kingdom`);
-    url.searchParams.set("countrycodes", "gb");
-    url.searchParams.set("limit", "10");
-    url.searchParams.set("addressdetails", "1");
-    url.searchParams.set("polygon_geojson", "1");
+    const url = new URL(NOMINATIM_API, window.location.href);
+    url.searchParams.set("authority", authority);
     const response = await fetch(url.toString(), { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error(`Boundary search failed (${response.status}). Try again later.`);
     const results = await response.json();
@@ -188,29 +180,29 @@
   }
 
   async function queryOverpass(query) {
-    let lastError;
-    for (const endpoint of OVERPASS_ENDPOINTS) {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 90000);
-      try {
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", Accept: "application/json" },
-          body: `data=${encodeURIComponent(query)}`,
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error(`Overpass returned ${response.status}`);
-        const data = await response.json();
-        if (!Array.isArray(data.elements)) throw new Error("The Overpass response was not in the expected format.");
-        return data;
-      } catch (error) {
-        lastError = error;
-      } finally {
-        clearTimeout(timeout);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 90000);
+    try {
+      const response = await fetch(OVERPASS_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", Accept: "application/json" },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const retryAfter = response.headers.get("Retry-After");
+        const retryMessage = retryAfter ? ` Please retry after ${retryAfter} seconds.` : "";
+        throw new Error(`Overpass returned ${response.status}.${retryMessage}`);
       }
+      const data = await response.json();
+      if (!Array.isArray(data.elements)) throw new Error("The Overpass response was not in the expected format.");
+      return data;
+    } catch (error) {
+      if (error?.name === "AbortError") throw new Error("The OSM query timed out. Try again later; avoid repeatedly submitting the same area.");
+      throw new Error(`Could not retrieve OSM data. ${error?.message || "Please try again later."}`);
+    } finally {
+      clearTimeout(timeout);
     }
-    if (lastError?.name === "AbortError") throw new Error("The OSM query timed out. Try a smaller area or run it again later.");
-    throw new Error(`Could not retrieve OSM data. ${lastError?.message || "Please try again later."}`);
   }
 
   function pointInRing(point, ring) {
