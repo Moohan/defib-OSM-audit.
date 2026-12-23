@@ -64,6 +64,10 @@
             <label for="show-links">Show lines between matched points</label>
             <input id="show-links" type="checkbox">
           </div>
+          <label class="source-toggle" for="include-spatialhub"><input id="include-spatialhub" type="checkbox" checked> Include Spatial Hub Scotland defibrillators</label>
+          <div id="spatialhub-status" class="status-line" role="status">Checking local Spatial Hub configuration…</div>
+          <p class="field-hint">Spatial Hub requires your own free account AuthKey. Store it in <code>spatialhub_authkey.txt</code> beside <code>server.py</code>; the key is not sent to the browser or committed to Git.</p>
+          <p class="field-hint">Spatial Hub is a separate reference layer, not automatically matched to the register or OSM. Authority coverage is incomplete and varies by contributor.</p>
           <p class="field-hint">A proximity match is a candidate, not proof that both records describe the same device. Current OSM tagging is <code>emergency=defibrillator</code>; legacy AED tags are excluded unless selected.</p>
         </details>
       </article>
@@ -84,11 +88,12 @@
         <article class="kpi kpi-good"><span>Possible matches</span><strong id="kpi-matched">—</strong><small>One-to-one proximity matches</small></article>
         <article class="kpi kpi-warn"><span>Register not matched</span><strong id="kpi-register-only">—</strong><small>Potential OSM survey candidates</small></article>
         <article class="kpi kpi-blue"><span>OSM not matched</span><strong id="kpi-osm-only">—</strong><small>Potential register / tag checks</small></article>
+        <article class="kpi"><span>Spatial Hub AEDs</span><strong id="kpi-spatialhub">—</strong><small>Separate source layer</small></article>
       </div>
 
       <div class="content-grid">
         <section class="panel map-panel">
-          <div class="map-heading"><div><h3>Map</h3><p class="muted">Select a marker or a row to inspect it.</p></div><div class="map-legend"><span><i class="dot dot-reg"></i> Register only</span><span><i class="dot dot-osm"></i> OSM only</span><span><i class="dot dot-match"></i> Matched</span></div></div>
+          <div class="map-heading"><div><h3>Map</h3><p class="muted">Select a marker or a row to inspect it.</p></div><div class="map-legend"><span><i class="dot dot-reg"></i> Register only</span><span><i class="dot dot-osm"></i> OSM only</span><span><i class="dot dot-match"></i> Matched</span><span><i class="dot dot-spatialhub"></i> Spatial Hub</span></div></div>
           <div id="map" role="application" aria-label="Map showing register and OpenStreetMap defibrillator locations"></div>
           <div class="map-footnote">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Report a map issue</a> · Map data and tiles may be incomplete.</div>
         </section>
@@ -102,21 +107,23 @@
             <button class="tab active" data-tab="register-only" role="tab" aria-selected="true">Register only <span id="tab-register-count">0</span></button>
             <button class="tab" data-tab="osm-only" role="tab" aria-selected="false">OSM only <span id="tab-osm-count">0</span></button>
             <button class="tab" data-tab="matched" role="tab" aria-selected="false">Matched <span id="tab-matched-count">0</span></button>
+            <button class="tab" data-tab="spatial-hub" role="tab" aria-selected="false">Spatial Hub <span id="tab-spatialhub-count">0</span></button>
           </div>
           <div id="record-list" class="record-list"><div class="empty-state">Load a workbook and choose an area to compare records.</div></div>
         </section>
       </div>
-      <p class="method-note"><strong>Matching method:</strong> straight-line distance between coordinates; nearest available pairs are assigned once, with the shortest distances considered first. Matches near other candidates are flagged for manual review. OSM features represented by a way or relation use their mapped centre point. This is a survey aid, not an authoritative reconciliation.</p>
+      <p class="method-note"><strong>Matching method:</strong> the register is compared with OSM using straight-line distance; nearest available pairs are assigned once, with the shortest distances considered first. Spatial Hub is shown as an independent source layer and is deliberately not automatically matched to either source. Matches near other candidates are flagged for manual review. OSM features represented by a way or relation use their mapped centre point. This is a survey aid, not an authoritative reconciliation.</p>
     </section>
 
     <section class="terms-note">
       <h2>Use limitations</h2>
       <p>For personal use and authorised in-person survey support only. Not for commercial purposes or as a public defibrillator-finding service. Do not publish or redistribute the source register or derived register-level maps. Check the data provider's terms before sharing records with others.</p>
-      <p>OSM data is community-maintained and may be incomplete or out of date. Confirm locations, accessibility and opening times on the ground. For emergency defibrillator information, use <a href="https://www.defibfinder.uk/" target="_blank" rel="noopener noreferrer">The Circuit Defib Finder</a>.</p>
+      <p>OSM data is community-maintained and may be incomplete or out of date. Spatial Hub Scotland's Safety Features dataset is an annual compilation of local-authority submissions and coverage is incomplete. Confirm locations, accessibility and opening times on the ground. For emergency defibrillator information, use <a href="https://www.defibfinder.uk/" target="_blank" rel="noopener noreferrer">The Circuit Defib Finder</a>.</p>
+      <p>Spatial Hub source: <a href="https://data.spatialhub.scot/dataset/safety_features-is" target="_blank" rel="noopener noreferrer">Safety Features - Scotland</a>. Attribution: Contains OS data © Crown copyright and database right 2026 and Scottish local authority data from the Spatial Hub.</p>
     </section>
   </main>
 
-  <footer><span>Defib Register ↔ OSM Survey</span><span>Private survey workflow · Workbook data remains on-device</span></footer>
+  <footer><span>Defib Register ↔ OSM Survey</span><span>Private survey workflow · Workbook data remains on-device · Spatial Hub key remains server-side</span></footer>
 
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
