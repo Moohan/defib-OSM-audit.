@@ -1,7 +1,12 @@
 # Sensitive source data and locally exported survey results
 *.xlsx
 *.xls
+*.xlsm
+*.xlsb
+*.ods
 *.csv
+*.tsv
+survey-exports/
 
 # Python runtime and virtual environments
 __pycache__/
