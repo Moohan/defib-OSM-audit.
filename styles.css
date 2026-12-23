@@ -65,13 +65,15 @@ select:focus, input:focus { outline: 3px solid rgba(31, 125, 174, .16); border-c
 .inline-control input { width: 86px; min-height: 34px; padding: 5px 7px; }
 .inline-control span { color: var(--muted); }
 .settings-grid input[type="checkbox"] { justify-self: end; width: 17px; height: 17px; accent-color: var(--blue); }
+.source-toggle { display: flex; align-items: center; gap: 8px; margin-top: 13px; color: #304c60; font-size: .82rem; font-weight: 750; }
+.source-toggle input { width: 17px; height: 17px; accent-color: var(--blue); }
 .results-section { margin-top: 27px; }
 .hidden { display: none !important; }
 .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin-bottom: 13px; }
 .section-heading h2 { margin: 0; font-size: 1.55rem; letter-spacing: -.02em; }
 .muted { color: var(--muted); font-size: .82rem; margin: 4px 0 0; }
 .export-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 11px; margin-bottom: 14px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 11px; margin-bottom: 14px; }
 .kpi { padding: 14px 15px 13px; background: #fff; border: 1px solid var(--line); border-top: 3px solid #8195a5; border-radius: 9px; box-shadow: var(--shadow); min-width: 0; }
 .kpi span { display: block; font-size: .76rem; color: var(--muted); font-weight: 650; }
 .kpi strong { display: block; font-size: 1.65rem; line-height: 1.35; font-weight: 800; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
@@ -89,6 +91,7 @@ select:focus, input:focus { outline: 3px solid rgba(31, 125, 174, .16); border-c
 .dot-reg { background: var(--red); }
 .dot-osm { background: var(--blue); }
 .dot-match { background: var(--green); }
+.dot-spatialhub { background: #9a78c5; }
 #map { width: 100%; height: 610px; border-radius: 8px; border: 1px solid #d5dfe6; z-index: 1; }
 .map-footnote { font-size: .69rem; margin-top: 7px; color: var(--muted); }
 .records-panel { min-height: 680px; padding: 15px; display: flex; flex-direction: column; min-width: 0; }
